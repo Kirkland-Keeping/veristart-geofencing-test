@@ -37,7 +37,7 @@ interface Geofence {
     id: number;
     lat?: number;
     lng?: number;
-    shape: 'circle' | 'triangle' | 'hexagon' | 'custom';
+    shape: 'circle' | 'triangle' | 'hexagon' | 'square' | 'custom';
     radius?: number;
     points?: { lat: number; lng: number }[];
     strokeColor?: string;
@@ -58,7 +58,7 @@ export default function Dashboard({ title = 'Dashboard', children }: DashboardPr
 
     const [geofences, setGeofences] = useState<Geofence[]>([]);
     const [selecting, setSelecting] = useState(false);
-    const [selectedShape, setSelectedShape] = useState<'circle' | 'triangle' | 'hexagon' | 'custom'>('circle');
+    const [selectedShape, setSelectedShape] = useState<'circle' | 'triangle' | 'hexagon' | 'square' | 'custom'>('circle');
     const [selectedRadius, setSelectedRadius] = useState<string>('500');
     const [mapCenter, setMapCenter] = useState(defaultCenter);
 
@@ -132,19 +132,26 @@ export default function Dashboard({ title = 'Dashboard', children }: DashboardPr
 
     const undoLastPoint = () => setCustomPolygonPoints(prev => prev.slice(0, -1));
 
-    const getPolygonPath = (lat: number, lng: number, shape: 'triangle' | 'hexagon', radiusMeters: number) => {
+    const getPolygonPath = (lat: number, lng: number, shape: 'triangle' | 'hexagon' | 'square', radiusMeters: number) => {
         const radiusInDegrees = radiusMeters / 111320;
         const points: { lat: number; lng: number }[] = [];
-        const numSides = shape === 'triangle' ? 3 : 6;
         const lngAdjustment = Math.cos((lat * Math.PI) / 180);
 
+        let numSides = 6; // hexagon default
+        if (shape === 'triangle') numSides = 3;
+        if (shape === 'square') numSides = 4;
+
+        // Rotate square to upright
+        const angleOffset = shape === 'square' ? Math.PI / 4 : -Math.PI / 2;
+
         for (let i = 0; i < numSides; i++) {
-            const angle = (i * 2 * Math.PI) / numSides - Math.PI / 2;
+            const angle = (i * 2 * Math.PI) / numSides + angleOffset;
             points.push({
                 lat: lat + radiusInDegrees * Math.cos(angle),
                 lng: lng + (radiusInDegrees * Math.sin(angle)) / lngAdjustment,
             });
         }
+
         return points;
     };
 
@@ -161,13 +168,14 @@ export default function Dashboard({ title = 'Dashboard', children }: DashboardPr
                         <select
                             value={selectedShape}
                             onChange={e =>
-                                setSelectedShape(e.target.value as 'circle' | 'triangle' | 'hexagon' | 'custom')
+                                setSelectedShape(e.target.value as 'circle' | 'triangle' | 'hexagon' | 'square' | 'custom')
                             }
                             className="px-3 py-2 rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white font-medium"
                         >
                             <option value="circle">Circle</option>
                             <option value="triangle">Triangle</option>
                             <option value="hexagon">Hexagon</option>
+                            <option value="square">Square</option>
                             <option value="custom">Custom Polygon</option>
                         </select>
                     </div>
@@ -267,7 +275,8 @@ export default function Dashboard({ title = 'Dashboard', children }: DashboardPr
                                             }}
                                         />
                                     )}
-                                    {['triangle', 'hexagon'].includes(geofence.shape) &&
+
+                                    {['triangle', 'hexagon', 'square'].includes(geofence.shape) &&
                                         geofence.lat !== undefined &&
                                         geofence.lng !== undefined &&
                                         geofence.radius !== undefined && (
@@ -275,7 +284,7 @@ export default function Dashboard({ title = 'Dashboard', children }: DashboardPr
                                                 paths={getPolygonPath(
                                                     geofence.lat,
                                                     geofence.lng,
-                                                    geofence.shape as 'triangle' | 'hexagon',
+                                                    geofence.shape as 'triangle' | 'hexagon' | 'square',
                                                     geofence.radius
                                                 )}
                                                 options={{
@@ -285,6 +294,7 @@ export default function Dashboard({ title = 'Dashboard', children }: DashboardPr
                                                 }}
                                             />
                                         )}
+
                                     {geofence.shape === 'custom' && geofence.points && geofence.points.length > 0 && (
                                         <Polygon
                                             paths={geofence.points}
