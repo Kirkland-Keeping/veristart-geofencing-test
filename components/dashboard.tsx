@@ -42,6 +42,14 @@ interface Geofence {
     points?: { lat: number; lng: number }[];
     strokeColor?: string;
     fillColor?: string;
+    showCoordinates?: boolean;
+}
+
+interface Equipment {
+    id: number;
+    lat: number;
+    lng: number;
+    name: string;
 }
 
 const colorOptions = [
@@ -65,6 +73,10 @@ export default function Dashboard({ title = 'Dashboard', children }: DashboardPr
     const [selectingCustom, setSelectingCustom] = useState(false);
     const [customPolygonPoints, setCustomPolygonPoints] = useState<{ lat: number; lng: number }[]>([]);
 
+    const [equipment, setEquipment] = useState<Equipment[]>([]);
+    const [addingEquipment, setAddingEquipment] = useState(false);
+    const [equipmentCounter, setEquipmentCounter] = useState(1);
+
     // -----------------------------
     // Map click handler
     // -----------------------------
@@ -75,7 +87,17 @@ export default function Dashboard({ title = 'Dashboard', children }: DashboardPr
             const lat = event.latLng.lat();
             const lng = event.latLng.lng();
 
-            if (selectedShape === 'custom' && selectingCustom) {
+            if (addingEquipment) {
+                const newEquipment: Equipment = {
+                    id: Date.now(),
+                    lat,
+                    lng,
+                    name: `Equipment ${equipmentCounter}`,
+                };
+                setEquipment(prev => [...prev, newEquipment]);
+                setEquipmentCounter(prev => prev + 1);
+                setAddingEquipment(false);
+            } else if (selectedShape === 'custom' && selectingCustom) {
                 setCustomPolygonPoints(prev => [...prev, { lat, lng }]);
             } else if (selecting) {
                 const radiusValue = parseInt(selectedRadius);
@@ -95,11 +117,21 @@ export default function Dashboard({ title = 'Dashboard', children }: DashboardPr
                 setMapCenter({ lat, lng });
             }
         },
-        [selecting, selectingCustom, selectedShape, selectedRadius]
+        [selecting, selectingCustom, selectedShape, selectedRadius, addingEquipment, equipmentCounter]
     );
 
     const handleDeleteGeofence = useCallback((id: number) => {
         setGeofences(prev => prev.filter(g => g.id !== id));
+    }, []);
+
+    const handleDeleteEquipment = useCallback((id: number) => {
+        setEquipment(prev => prev.filter(e => e.id !== id));
+    }, []);
+
+    const toggleCoordinatesDisplay = useCallback((id: number) => {
+        setGeofences(prev =>
+            prev.map(g => (g.id === id ? { ...g, showCoordinates: !g.showCoordinates } : g))
+        );
     }, []);
 
     const toggleSelecting = useCallback(() => {
@@ -131,6 +163,58 @@ export default function Dashboard({ title = 'Dashboard', children }: DashboardPr
     };
 
     const undoLastPoint = () => setCustomPolygonPoints(prev => prev.slice(0, -1));
+
+    // -----------------------------
+    // Check if point is inside geofence
+    // -----------------------------
+    const isPointInGeofence = (point: { lat: number; lng: number }, geofence: Geofence): boolean => {
+        if (geofence.shape === 'circle' && geofence.lat !== undefined && geofence.lng !== undefined && geofence.radius !== undefined) {
+            const distance = getDistanceInMeters(point.lat, point.lng, geofence.lat, geofence.lng);
+            return distance <= geofence.radius;
+        }
+
+        if (['triangle', 'hexagon', 'square'].includes(geofence.shape) && geofence.lat !== undefined && geofence.lng !== undefined && geofence.radius !== undefined) {
+            const polygonPath = getPolygonPath(geofence.lat, geofence.lng, geofence.shape as 'triangle' | 'hexagon' | 'square', geofence.radius);
+            return isPointInPolygon(point, polygonPath);
+        }
+
+        if (geofence.shape === 'custom' && geofence.points && geofence.points.length > 0) {
+            return isPointInPolygon(point, geofence.points);
+        }
+
+        return false;
+    };
+
+    const getDistanceInMeters = (lat1: number, lng1: number, lat2: number, lng2: number): number => {
+        const R = 6371e3; // Earth's radius in meters
+        const φ1 = (lat1 * Math.PI) / 180;
+        const φ2 = (lat2 * Math.PI) / 180;
+        const Δφ = ((lat2 - lat1) * Math.PI) / 180;
+        const Δλ = ((lng2 - lng1) * Math.PI) / 180;
+
+        const a = Math.sin(Δφ / 2) * Math.sin(Δφ / 2) + Math.cos(φ1) * Math.cos(φ2) * Math.sin(Δλ / 2) * Math.sin(Δλ / 2);
+        const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+
+        return R * c;
+    };
+
+    const isPointInPolygon = (point: { lat: number; lng: number }, polygon: { lat: number; lng: number }[]): boolean => {
+        let inside = false;
+        for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+            const xi = polygon[i].lat,
+                yi = polygon[i].lng;
+            const xj = polygon[j].lat,
+                yj = polygon[j].lng;
+
+            const intersect = yi > point.lng !== yj > point.lng && point.lat < ((xj - xi) * (point.lng - yi)) / (yj - yi) + xi;
+            if (intersect) inside = !inside;
+        }
+        return inside;
+    };
+
+    const getGeofencesForEquipment = (eq: Equipment): Geofence[] => {
+        return geofences.filter(g => isPointInGeofence({ lat: eq.lat, lng: eq.lng }, g));
+    };
 
     const getPolygonPath = (lat: number, lng: number, shape: 'triangle' | 'hexagon' | 'square', radiusMeters: number) => {
         const radiusInDegrees = radiusMeters / 111320;
@@ -238,6 +322,17 @@ export default function Dashboard({ title = 'Dashboard', children }: DashboardPr
                             </button>
                         </>
                     )}
+
+                    <button
+                        className={`px-4 py-2 rounded font-semibold transition-colors ${
+                            addingEquipment
+                                ? 'bg-red-500 text-white hover:bg-red-600'
+                                : 'bg-purple-500 text-white hover:bg-purple-600'
+                        }`}
+                        onClick={() => setAddingEquipment(prev => !prev)}
+                    >
+                        {addingEquipment ? 'Cancel Equipment' : 'Add Equipment'}
+                    </button>
                 </div>
             </header>
 
@@ -257,9 +352,9 @@ export default function Dashboard({ title = 'Dashboard', children }: DashboardPr
                             options={{
                                 streetViewControl: false,
                                 mapTypeControl: false,
-                                draggableCursor: selecting || selectingCustom ? 'crosshair' : undefined,
+                                draggableCursor: selecting || selectingCustom || addingEquipment ? 'crosshair' : undefined,
                                 gestureHandling: 'greedy',
-                                clickableIcons: !(selecting || selectingCustom),
+                                clickableIcons: !(selecting || selectingCustom || addingEquipment),
                             }}
                         >
                             {geofences.map(geofence => (
@@ -327,6 +422,27 @@ export default function Dashboard({ title = 'Dashboard', children }: DashboardPr
                                     ))}
                                 </>
                             )}
+
+                            {/* Equipment markers */}
+                            {equipment.map(eq => {
+                                const inGeofences = getGeofencesForEquipment(eq);
+                                const isInside = inGeofences.length > 0;
+                                return (
+                                    <Marker
+                                        key={eq.id}
+                                        position={{ lat: eq.lat, lng: eq.lng }}
+                                        icon={{
+                                            path: google.maps.SymbolPath.CIRCLE,
+                                            scale: 8,
+                                            fillColor: isInside ? '#34A853' : '#EA4335',
+                                            fillOpacity: 1,
+                                            strokeColor: 'white',
+                                            strokeWeight: 2,
+                                        }}
+                                        title={eq.name}
+                                    />
+                                );
+                            })}
                         </GoogleMap>
                     ) : (
                         <div className="flex items-center justify-center h-[500px] text-gray-700 dark:text-gray-300">
@@ -337,6 +453,12 @@ export default function Dashboard({ title = 'Dashboard', children }: DashboardPr
                     {selecting && selectedShape !== 'custom' && (
                         <div className="mt-3 p-3 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded text-blue-700 dark:text-blue-300 font-medium">
                             Click on the map to add a new {selectedShape} geofence
+                        </div>
+                    )}
+
+                    {addingEquipment && (
+                        <div className="mt-3 p-3 bg-purple-50 dark:bg-purple-900/20 border border-purple-200 dark:border-purple-800 rounded text-purple-700 dark:text-purple-300 font-medium">
+                            Click on the map to add equipment
                         </div>
                     )}
 
@@ -372,13 +494,24 @@ export default function Dashboard({ title = 'Dashboard', children }: DashboardPr
                                                     </span>
                                                 )}
                                             </div>
-                                            <button
-                                                className="px-3 py-1 text-sm bg-red-500 text-white rounded hover:bg-red-600 transition-colors"
-                                                onClick={() => handleDeleteGeofence(g.id)}
-                                                aria-label={`Delete ${g.shape} geofence`}
-                                            >
-                                                Delete
-                                            </button>
+                                            <div className="flex items-center gap-2">
+                                                {g.shape === 'custom' && g.points && (
+                                                    <button
+                                                        className="px-3 py-1 text-sm bg-blue-500 text-white rounded hover:bg-blue-600 transition-colors"
+                                                        onClick={() => toggleCoordinatesDisplay(g.id)}
+                                                        aria-label="Toggle coordinates display"
+                                                    >
+                                                        {g.showCoordinates ? 'Hide' : 'Show'} Coordinates
+                                                    </button>
+                                                )}
+                                                <button
+                                                    className="px-3 py-1 text-sm bg-red-500 text-white rounded hover:bg-red-600 transition-colors"
+                                                    onClick={() => handleDeleteGeofence(g.id)}
+                                                    aria-label={`Delete ${g.shape} geofence`}
+                                                >
+                                                    Delete
+                                                </button>
+                                            </div>
                                         </div>
 
                                         {/* Color selector */}
@@ -400,8 +533,76 @@ export default function Dashboard({ title = 'Dashboard', children }: DashboardPr
                                                 />
                                             ))}
                                         </div>
+
+                                        {/* Coordinates dropdown for custom polygons */}
+                                        {g.shape === 'custom' && g.showCoordinates && g.points && (
+                                            <div className="mt-3 p-3 bg-white dark:bg-gray-800 rounded border border-gray-300 dark:border-gray-600">
+                                                <h4 className="text-sm font-semibold text-gray-900 dark:text-white mb-2">
+                                                    Polygon Coordinates
+                                                </h4>
+                                                <div className="max-h-40 overflow-y-auto space-y-1">
+                                                    {g.points.map((point, idx) => (
+                                                        <div
+                                                            key={idx}
+                                                            className="text-xs font-mono text-gray-700 dark:text-gray-300 p-2 bg-gray-50 dark:bg-gray-700 rounded"
+                                                        >
+                                                            <span className="text-gray-500 dark:text-gray-400">Point {idx + 1}:</span>{' '}
+                                                            {point.lat.toFixed(6)}, {point.lng.toFixed(6)}
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        )}
                                     </div>
                                 ))}
+                            </div>
+                        </div>
+                    )}
+
+                    {equipment.length > 0 && (
+                        <div className="mt-4 space-y-2">
+                            <h3 className="text-md font-semibold text-gray-900 dark:text-white">
+                                Equipment ({equipment.length})
+                            </h3>
+                            <div className="space-y-2 max-h-64 overflow-y-auto">
+                                {equipment.map(eq => {
+                                    const inGeofences = getGeofencesForEquipment(eq);
+                                    const isInside = inGeofences.length > 0;
+                                    return (
+                                        <div
+                                            key={eq.id}
+                                            className="flex items-center justify-between p-3 bg-gray-100 dark:bg-gray-700 rounded hover:bg-gray-200 dark:hover:bg-gray-600 transition-colors"
+                                        >
+                                            <div className="flex items-center gap-3 flex-1">
+                                                <div
+                                                    className="w-4 h-4 rounded-full"
+                                                    style={{ backgroundColor: isInside ? '#34A853' : '#EA4335' }}
+                                                />
+                                                <span className="font-semibold text-gray-900 dark:text-gray-100">{eq.name}</span>
+                                                <span className="text-gray-700 dark:text-gray-300 font-mono text-sm">
+                                                    {eq.lat.toFixed(6)}, {eq.lng.toFixed(6)}
+                                                </span>
+                                                {isInside && (
+                                                    <span className="text-xs px-2 py-1 bg-green-100 dark:bg-green-900 text-green-700 dark:text-green-300 rounded">
+                                                        Inside {inGeofences.length} geofence{inGeofences.length > 1 ? 's' : ''}
+                                                    </span>
+                                                )}
+                                                {!isInside && (
+                                                    <span className="text-xs px-2 py-1 bg-red-100 dark:bg-red-900 text-red-700 dark:text-red-300 rounded">
+                                                        Outside all geofences
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <button
+                                                className="px-3 py-1 text-sm bg-red-500 text-white rounded hover:bg-red-600 transition-colors"
+                                                onClick={() => handleDeleteEquipment(eq.id)}
+                                                aria-label={`Delete ${eq.name}`}
+                                            >
+                                                Delete
+                                            </button>
+                                        </div>
+                                    );
+                                })}
                             </div>
                         </div>
                     )}
