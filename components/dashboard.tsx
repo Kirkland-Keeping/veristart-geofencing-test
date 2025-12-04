@@ -128,6 +128,10 @@ export default function Dashboard({ title = 'Dashboard', children }: DashboardPr
         setEquipment(prev => prev.filter(e => e.id !== id));
     }, []);
 
+    const handleRenameEquipment = useCallback((id: number, newName: string) => {
+        setEquipment(prev => prev.map(e => e.id === id ? { ...e, name: newName } : e));
+    }, []);
+
     const toggleCoordinatesDisplay = useCallback((id: number) => {
         setGeofences(prev =>
             prev.map(g => (g.id === id ? { ...g, showCoordinates: !g.showCoordinates } : g))
@@ -186,13 +190,13 @@ export default function Dashboard({ title = 'Dashboard', children }: DashboardPr
     };
 
     const getDistanceInMeters = (lat1: number, lng1: number, lat2: number, lng2: number): number => {
-        const R = 6371e3; // Earth's radius in meters
-        const φ1 = (lat1 * Math.PI) / 180;
-        const φ2 = (lat2 * Math.PI) / 180;
-        const Δφ = ((lat2 - lat1) * Math.PI) / 180;
-        const Δλ = ((lng2 - lng1) * Math.PI) / 180;
+        const R = 6371e3;
+        const lat1Rad = (lat1 * Math.PI) / 180;
+        const lat2Rad = (lat2 * Math.PI) / 180;
+        const deltaLat = ((lat2 - lat1) * Math.PI) / 180;
+        const deltaLng = ((lng2 - lng1) * Math.PI) / 180;
 
-        const a = Math.sin(Δφ / 2) * Math.sin(Δφ / 2) + Math.cos(φ1) * Math.cos(φ2) * Math.sin(Δλ / 2) * Math.sin(Δλ / 2);
+        const a = Math.sin(deltaLat / 2) * Math.sin(deltaLat / 2) + Math.cos(lat1Rad) * Math.cos(lat2Rad) * Math.sin(deltaLng / 2) * Math.sin(deltaLng / 2);
         const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 
         return R * c;
@@ -534,6 +538,31 @@ export default function Dashboard({ title = 'Dashboard', children }: DashboardPr
                                             ))}
                                         </div>
 
+                                        {/* Equipment inside this geofence */}
+                                        {(() => {
+                                            const equipmentInside = equipment.filter(eq => isPointInGeofence({ lat: eq.lat, lng: eq.lng }, g));
+                                            if (equipmentInside.length > 0) {
+                                                return (
+                                                    <div className="mt-3 p-3 bg-green-50 dark:bg-green-900/20 rounded border border-green-200 dark:border-green-800">
+                                                        <h4 className="text-sm font-semibold text-green-900 dark:text-green-100 mb-2">
+                                                            Equipment Inside ({equipmentInside.length})
+                                                        </h4>
+                                                        <div className="space-y-1">
+                                                            {equipmentInside.map(eq => (
+                                                                <div
+                                                                    key={eq.id}
+                                                                    className="text-xs text-green-700 dark:text-green-300 p-2 bg-white dark:bg-gray-800 rounded"
+                                                                >
+                                                                    {eq.name}
+                                                                </div>
+                                                            ))}
+                                                        </div>
+                                                    </div>
+                                                );
+                                            }
+                                            return null;
+                                        })()}
+
                                         {/* Coordinates dropdown for custom polygons */}
                                         {g.shape === 'custom' && g.showCoordinates && g.points && (
                                             <div className="mt-3 p-3 bg-white dark:bg-gray-800 rounded border border-gray-300 dark:border-gray-600">
@@ -578,7 +607,12 @@ export default function Dashboard({ title = 'Dashboard', children }: DashboardPr
                                                     className="w-4 h-4 rounded-full"
                                                     style={{ backgroundColor: isInside ? '#34A853' : '#EA4335' }}
                                                 />
-                                                <span className="font-semibold text-gray-900 dark:text-gray-100">{eq.name}</span>
+                                                <input
+                                                    type="text"
+                                                    value={eq.name}
+                                                    onChange={(e) => handleRenameEquipment(eq.id, e.target.value)}
+                                                    className="font-semibold text-gray-900 dark:text-gray-100 bg-transparent border-b border-transparent hover:border-gray-400 focus:border-blue-500 focus:outline-none px-1"
+                                                />
                                                 <span className="text-gray-700 dark:text-gray-300 font-mono text-sm">
                                                     {eq.lat.toFixed(6)}, {eq.lng.toFixed(6)}
                                                 </span>
